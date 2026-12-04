@@ -17,6 +17,10 @@ V2.2 已于 2026-11-19 上线启用（`adaptive_v22_enabled = true`），并于 
   - 面向网页端 `stream = true`、多图（最高 5~8 MB）+ 深度思考长首字场景，L1 精简为经过大盘实测验证的 **5 个高稳主力**（`openlux-vertex-2` 29.4%、`openlux-aistudio-3` 43.2%、`polo-pool-3x` 44.1%、`polo-g3-3x` 44.1%、`bai-60pct` 60.0%，均权 `0.2`，移除 9 个实测成功率 0%~15.8% 的不稳低价节点，避免低流量冷启动白等 65s），保留 L2（4 个）+ L3（2 个）共 **11 个目标**，并同步规则独立售价（`$2.4 / $13.2` per 1M USD）；
   - 总预算 `request_deadline_ms = 180000`（`180s`）、首跳 `primary_attempt_timeout_ms = 65000`（`65s`）、快救 `rescue_attempt_timeout_ms = 55000`（`55s`）、慢阈值 `65s`、快通道 `35s`、快错阈值 `15s`、最多 `6` 跳；
   - 对应全部 20 个上游 Provider 底层 `network_config.default_request_timeout_in_seconds` 已由 `42s` 统一放宽至 **`90s`**（不改变企微 `24s/22s/16s` 硬控，仅解除对 `gemini-auto-bif` 65s/55s 单跳的底层截断）。
+- **`gemini-auto-long`（长任务编译专用，`model == "gemini-auto-long"`，2026-11-27 独立创建，2026-12-04 超时调优生效）**：
+  - 面向 SOP 模板编译、文案助手群聊合集长剧本角色编排等非流式大输出任务，L1 为 **6 个高稳主力**（`openlux-vertex-2`、`bai-40pct`、`openlux-aistudio-3`、`polo-g3-3x`、`polo-pool-3x`、`bai-60pct`），保留 L2（4 个：`bai-70pct`、`polo-svip-5.5x`、`openlux-vertex-3`、`openlux-aistudio-4`）+ L3（2 个：`bai-100pct`、`polo-svip-6.8x`）共 **12 个目标**；
+  - 2026-12-04 热更新参数：总预算 `request_deadline_ms = 300000`（`300s`，原 `180s`）、首跳 `primary_attempt_timeout_ms = 150000`（`150s`，原 `85s`）、快救 `rescue_attempt_timeout_ms = 120000`（`120s`，原 `60s`）、慢阈值 `slow_threshold_ms = 150000`（`150s`，原 `85s`）、快通道 `fast_channel_threshold_ms = 75000`（`75s`，原 `45s`）、快错阈值 `15s`、最多 `6` 跳；
+  - 对应上述 12 个共用上游 Provider 底层 `network_config.default_request_timeout_in_seconds` 已由 `90s` 统一放宽至 **`180s`**（其余 8 个低价渠道仍保持 `90s`）；因 V2.2 引擎按 `min(Provider 上限, 规则单跳超时)` 硬控，对 `gemini-auto`（`24s/22s/16s`）与 `gemini-auto-bif`（`65s/55s`）零影响。
 - **热回退方式**：通过管理接口将目标规则的 `health_policy.adaptive_v22_enabled` 改为 `false` 即可秒退回 V2.1；已开始的请求继续使用原快照。
 
 按本规则的 15 秒阈值，首跳快速失败且预算充足时，优先顺延到健康主力，沿用目标的单跳时限。达到阈值、探针失败或已只够最后一跳时，按救援排名选当前可用目标。多跳时为末跳预留 14 秒；剩余 3 至不足 17 秒时，把余量给排名最高的合格候选。整轮受 62 秒和五次尝试限制。
@@ -71,11 +75,11 @@ V2.2 已于 2026-11-19 上线启用（`adaptive_v22_enabled = true`），并于 
 仅在管理台新建 Provider 不够，**漏掉第 2 步会导致线上请求直接鉴权拒绝或跳过该渠道**：
 1. **建 Provider 与单价覆盖**：
    - 模型 ID 务必核对准确：**B.AI 必须是 `gemini-3.1-pro`**，**StoreAPI / OpenLux / PoloAPI 必须是 `gemini-3.1-pro-preview`**；
-   - `network_config.max_retries` 设为 **`0`**（重试交给 Bifrost 分流引擎跨上游处理，不要在单个坏节点上原地重试）；Provider 静态兜底超时统一设为 **`90s`**（2026-11-20 由 `42s` 放宽至 `90s`，确保不会提前截断 `gemini-auto-bif` 的 `65s/55s` 流式建流；企微 `gemini-auto` 实际单跳仍由 V2.2 引擎按 `24s/22s/16s` 硬控）；
+   - `network_config.max_retries` 设为 **`0`**（重试交给 Bifrost 分流引擎跨上游处理，不要在单个坏节点上原地重试）；Provider 静态兜底超时默认设为 **`90s`**，若同时接入 `gemini-auto-long` 则设为 **`180s`**（2026-12-04 起 `gemini-auto-long` 所用 12 个 Provider 均已放宽至 `180s`，解除对 `150s/120s` 单跳的底层截断；企微 `gemini-auto` 与问小白 `gemini-auto-bif` 仍分别由 V2.2 引擎按 `24s/22s/16s` 与 `65s/55s` 硬控）；
    - `pricing_overrides` **必须同时填写** `input_cost_per_token`、`output_cost_per_token`、`above_128k`、`above_200k` 和 `cache_read_input_token_cost`（防止长上下文或命中缓存时回退到官方目录原价导致成本统计虚高）。特别注意 **StoreAPI 缓存读是官方的 `4.41%`（输入/输出是 `2.21%`）**，不可直接按同一比例套用。
 2. **同步加入虚拟密钥白名单（极易遗漏！）**：
    - 线上虚拟密钥 `bif` 配置了显式 `provider_configs` 白名单。每新增一个 Provider，必须把它和允许的 `allowed_models`、`key_ids` 一起更新进 `bif` 的 `provider_configs`，否则路由选到它时会被虚拟密钥拦截。
-3. **同步加入 `gemini-auto` 与 `gemini-auto-bif` 两条路由规则，并保证每组权重之和为 `1.0`**：
+3. **同步加入 `gemini-auto`、`gemini-auto-bif`（及按需接入 `gemini-auto-long`）路由规则，并保证每组权重之和为 `1.0`**：
    - Admin API 校验每个 `route_group` 内所有 `targets` 的 `weight` 之和必须等于 `1.0`（哪怕 `retry_limit: 0` 按价格排序，提交时也必须归一化权重）。自适应规则下无需开启短 `"ping"` 主动健康探测（保持 `detection_enabled: false`）。两条规则均需同步维护 `pricing` 与目标池。
 
 ### 2. 账单核对与中转站暗调价防范
@@ -105,7 +109,8 @@ V2.2 已于 2026-11-19 上线启用（`adaptive_v22_enabled = true`），并于 
   - `/root/bifrost-deploy/backups/before-align-bif-price-20261120/`
   - `/root/bifrost-deploy/backups/before-profit-ingest-20261120/`
   - `/root/bifrost-deploy/backups/before-relay-balance-20261121/`
-- **若需仅回滚路由（保留新版引擎）**：通过 Admin API 将对应备份目录中的 `gemini-auto` 规则写回即可热生效。
+  - `/root/bifrost-deploy/backups/before-gemini-auto-long-timeout-20261204/`
+- **若需仅回滚路由（保留新版引擎）**：通过 Admin API 将对应备份目录中的路由规则（或 Provider 配置）写回即可热生效。
 - **若需整包回滚旧版镜像**：在服务器执行 `docker tag <目标镜像标签> crpi-1nlet4g61989v2tx.cn-shenzhen.personal.cr.aliyuncs.com/fdcode/bifrost:latest && cd /root/bifrost-deploy && docker compose up -d --force-recreate bifrost`。
 
 ### 5. 镜像构建与发布提示
@@ -151,3 +156,7 @@ V2.2 已于 2026-11-19 上线启用（`adaptive_v22_enabled = true`），并于 
    - **API 与前端入口**：新增 `GET /api/relay-balances`、`POST /api/relay-balances/refresh`、`GET/PUT /api/relay-balances/settings`（敏感地址/令牌严格脱敏）、`POST /api/relay-balances/test-bark`；`/workspace/adaptive-routing` 顶部展示完整 4 站卡片 + 刷新/发测试推送/告警设置弹窗，`/workspace/profit` 顶部对账条下方展示单行轻量余额条。
    - **快捷充值直达升级（`bifrost:v22-relay-recharge-20261121`，2026-11-21）**：每站配置新增可编辑 `recharge_url`（默认预置 StoreAPI / OpenLux / PoloAPI / B.AI 4 站充值页，旧配置自动补齐并校验 `http(s)://`）；智能分流页 4 站卡片新增按状态自动高亮的「去充值 ↗」新标签按钮，利润页单行余额胶囊支持直接点击跳转充值，Bark 低余额/告急通知同步注入 `url` 字段实现手机点击通知直达对应充值页。
    - **上游统一充值记录与对账页（`bifrost:v22-relay-recharges-ledger-20261121`，2026-11-21）**：新增 `relay_recharge_records` 表与 `/api/relay-recharges*` 接口，侧边栏 `Observability` 下新增独立页面 `/workspace/recharges`（余额监控卡片亦带快捷入口）。StoreAPI（`GET /api/user/topup/self`）、PoloAPI（`GET /api/user/topup/self` + `GET /api/log/self?type=1` 智能时间/金额去重补全早期记录，使用只读令牌 `BIFROST_BALANCE_POLO_USER_ID` / `BIFROST_BALANCE_POLO_ACCESS_TOKEN`）、OpenLux（全量订单接口 `GET /api/user/topuprecords`）按小时自动同步并永久落库去重；B.AI 从当日起在余额轮询中自动捕获正向跳增（`≥ $5`）生成 `pending_confirm` 流水（并推 Bark 提示），支持页面按平台/时间筛选、手工补录与修正实付人民币（含手续费）。
+8. **`gemini-auto-long` 长任务超时调优与 12 路 Provider 上限放宽（2026-12-04 线上热更新）**
+   - **根因排查**：文案助手群聊合集提取遇到 176 条长记录（`148` 文字 + `28` 图，约 `6.7k` 输入 / `7.3k` 输出含深度思考）时，原 `gemini-auto-long` 规则（`ca6cfe26-a2cf-4ee8-a027-676b1e6aca97`）单跳仅给 `85s` 首跳 / `60s` 救援跳、底层 Provider 上限仅 `90s`，导致连续 3 轮均在各跳 `85s / 60s` 处被网关主动截断并耗尽 `180s` 总预算失败；
+   - **线上热更新（零重启）**：备份原配置至 `/root/bifrost-deploy/backups/before-gemini-auto-long-timeout-20261204/` 后，经 Admin API 同步调整：① `gemini-auto-long` 规则改为 `request_deadline_ms = 300000`、`primary_attempt_timeout_ms = 150000`、`rescue_attempt_timeout_ms = 120000`、`slow_threshold_ms = 150000`、`fast_channel_threshold_ms = 75000`；② 该规则所用 12 个上游 Provider（`openlux-vertex-2/3`、`openlux-aistudio-3/4`、`bai-40/60/70/100pct`、`polo-g3-3x`、`polo-pool-3x`、`polo-svip-5.5x/6.8x`）的 `default_request_timeout_in_seconds` 由 `90s` 放宽至 **`180s`**（Key 与 `pricing_overrides` 全量保留）；
+   - **线上核验**：`/health` 返回 `200 ok`，`gemini-auto` 与 `gemini-auto-bif` 规则及实时流量零受影响；重跑原失败的长合集任务，首跳 `openlux-vertex-2` 在 `16.7s` 遇 `429` 切入救援跳后，次跳 `bai-40pct`（`gemini-3.1-pro`）耗时 `76.2s` 顺利返回 `200` 并成功出稿（原 `60s` 救援跳会在此前被截断）。
