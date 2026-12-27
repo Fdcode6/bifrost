@@ -154,7 +154,7 @@ func DefaultRelayBalanceConfig() *RelayBalanceConfig {
 				ID:                 "bai",
 				Name:               "B.AI",
 				Kind:               RelayBalanceKindBAIV1Balance,
-				BaseURL:            "https://bai.zdfan.com",
+				BaseURL:            "https://api.bankofai.io",
 				RechargeURL:        "https://chat.b.ai/purchase",
 				ProviderPrefix:     "bai-",
 				QuotaPerUnit:       1000000,

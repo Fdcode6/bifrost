@@ -537,7 +537,7 @@ export function RelayBalanceBar({ mode }: RelayBalanceBarProps) {
 	const handleRefresh = async () => {
 		try {
 			await refreshBalances({ force: true }).unwrap();
-			toast.success("已刷新 4 家中转站实时余额");
+			toast.success("已刷新中转站实时余额");
 		} catch (err) {
 			toast.error(getErrorMessage(err));
 		}
@@ -582,6 +582,9 @@ export function RelayBalanceBar({ mode }: RelayBalanceBarProps) {
 						<span className="text-muted-foreground hidden sm:inline">·</span>
 
 						<div className="flex flex-wrap items-center gap-1.5">
+							{!isLoading && enabledSites.length === 0 ? (
+								<span className="text-muted-foreground">暂无已启用站点</span>
+							) : null}
 							{enabledSites.map((site) => {
 								const meta = getStatusMeta(site.status);
 								const runway =
@@ -753,7 +756,7 @@ export function RelayBalanceBar({ mode }: RelayBalanceBarProps) {
 							className="h-7 gap-1.5 text-xs"
 							onClick={handleTestBark}
 							disabled={isTestingBark || !data?.bark_configured}
-							title={data?.bark_configured ? "向 Bark 发送一条当前 4 站余额摘要测试通知" : "请先配置 Bark 推送地址"}
+							title={data?.bark_configured ? "向 Bark 发送一条当前已启用站点余额摘要测试通知" : "请先配置 Bark 推送地址"}
 							data-testid="relay-balance-test-bark-btn"
 						>
 							{isTestingBark ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Bell className="h-3.5 w-3.5" />}
@@ -773,107 +776,123 @@ export function RelayBalanceBar({ mode }: RelayBalanceBarProps) {
 					</div>
 				</div>
 
-				{/* 4 Site Cards */}
-				<div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
-					{sites.map((site) => {
-						const meta = getStatusMeta(site.status);
-						return (
-							<div
-								key={site.id}
-								className={cn(
-									"flex flex-col justify-between gap-2.5 rounded-lg border p-3.5 transition-colors",
-									meta.cardClass,
-									!site.enabled && "opacity-60",
-								)}
-								data-testid={`relay-balance-card-${site.id}`}
-							>
-								<div className="flex items-start justify-between gap-2">
-									<div className="min-w-0">
-										<div className="flex items-center gap-1.5">
-											<span className="truncate text-sm font-semibold text-foreground">{site.name}</span>
-										</div>
-										<div className="text-muted-foreground mt-0.5 truncate font-mono text-[11px]">
-											折算 ×{site.cny_per_site_unit} · 阈值 ¥{site.threshold_cny}
-										</div>
-									</div>
-									<span
-										className={cn(
-											"inline-flex shrink-0 items-center gap-1 rounded-full px-2 py-0.5 text-[11px] font-medium",
-											meta.badgeClass,
-										)}
-									>
-										<span className={cn("h-1.5 w-1.5 rounded-full", meta.dotClass)} />
-										{site.enabled ? meta.label : "已停用"}
-									</span>
-								</div>
-
-								<div>
-									<div className="flex items-center justify-between gap-2">
-										<div className="flex min-w-0 flex-wrap items-baseline gap-x-2 gap-y-0.5">
-											<span className="font-mono text-2xl font-bold tracking-tight tabular-nums text-foreground">
-												{formatCNY(site.balance_cny)}
-											</span>
-											{site.site_balance_usd !== null && site.site_balance_usd !== undefined && (
-												<span className="text-muted-foreground font-mono text-xs tabular-nums">
-													站内 {formatUSD(site.site_balance_usd)}
-												</span>
-											)}
-										</div>
-										{site.recharge_url ? (
-											<a
-												href={site.recharge_url}
-												target="_blank"
-												rel="noopener noreferrer"
-												title={`新标签页打开 ${site.name} 充值页面`}
-												data-testid={`relay-balance-recharge-${site.id}`}
-												className={cn(
-													"inline-flex shrink-0 items-center gap-1 rounded-md border px-2 py-1 text-[11px] font-medium transition-colors",
-													site.status === "urgent"
-														? "border-rose-600 bg-rose-600 text-white hover:bg-rose-700"
-														: site.status === "low"
-															? "border-amber-500/50 bg-amber-500/15 text-amber-800 hover:bg-amber-500/25 dark:text-amber-200"
-															: "border-border bg-background/80 text-muted-foreground hover:border-foreground/30 hover:text-foreground",
-												)}
-											>
-												<span>去充值</span>
-												<ExternalLink className="h-3 w-3" />
-											</a>
-										) : null}
-									</div>
-									<div className="text-muted-foreground mt-1 text-xs tabular-nums">
-										近 24h 消耗 {formatCNY(site.spend_24h_cny)}
-										{site.estimated_days_left !== null && site.estimated_days_left !== undefined
-											? ` · 约可撑 ${site.estimated_days_left >= 99 ? "99+" : site.estimated_days_left.toFixed(1)} 天`
-											: " · 近 24h 无显著消耗"}
-									</div>
-								</div>
-
-								<div className="flex items-center justify-between gap-2 border-t border-border/60 pt-2 text-[11px] text-muted-foreground">
-									<span className="truncate" title={site.key_source || ""}>
-										{formatKeySourceLabel(site)}
-									</span>
-									{site.last_error ? (
-										<span
-											className="inline-flex shrink-0 items-center gap-1 text-destructive"
-											title={site.last_error}
-										>
-											<XCircle className="h-3 w-3" />
-											{site.status === "unconfigured" ? "待填令牌" : "上次报错"}
-										</span>
-									) : site.pending_after_quiet ? (
-										<span className="shrink-0 text-amber-600 dark:text-amber-400">免打扰待推</span>
-									) : site.alert_active && site.last_alert_at ? (
-										<span className="shrink-0 text-rose-600 dark:text-rose-400" title={`上次推送：${site.last_alert_at}`}>
-											已推送 {formatRelativeTime(site.last_alert_at)}
-										</span>
-									) : (
-										<span className="shrink-0">{formatRelativeTime(site.last_success_at)}</span>
+				{/* Enabled Site Cards (disabled sites stay hidden here and can be re-enabled in settings) */}
+				{!isLoading && enabledSites.length === 0 ? (
+					<div className="border-border/70 bg-muted/20 text-muted-foreground rounded-lg border border-dashed px-4 py-6 text-center text-xs">
+						当前未启用任何中转站监控，可点击右上角「告警设置」开启。
+					</div>
+				) : (
+					<div
+						className={cn(
+							"grid gap-3",
+							enabledSites.length === 1
+								? "grid-cols-1"
+								: enabledSites.length === 2
+									? "sm:grid-cols-2"
+									: enabledSites.length === 3
+										? "sm:grid-cols-2 xl:grid-cols-3"
+										: "sm:grid-cols-2 xl:grid-cols-4",
+						)}
+					>
+						{enabledSites.map((site) => {
+							const meta = getStatusMeta(site.status);
+							return (
+								<div
+									key={site.id}
+									className={cn(
+										"flex flex-col justify-between gap-2.5 rounded-lg border p-3.5 transition-colors",
+										meta.cardClass,
 									)}
+									data-testid={`relay-balance-card-${site.id}`}
+								>
+									<div className="flex items-start justify-between gap-2">
+										<div className="min-w-0">
+											<div className="flex items-center gap-1.5">
+												<span className="truncate text-sm font-semibold text-foreground">{site.name}</span>
+											</div>
+											<div className="text-muted-foreground mt-0.5 truncate font-mono text-[11px]">
+												折算 ×{site.cny_per_site_unit} · 阈值 ¥{site.threshold_cny}
+											</div>
+										</div>
+										<span
+											className={cn(
+												"inline-flex shrink-0 items-center gap-1 rounded-full px-2 py-0.5 text-[11px] font-medium",
+												meta.badgeClass,
+											)}
+										>
+											<span className={cn("h-1.5 w-1.5 rounded-full", meta.dotClass)} />
+											{meta.label}
+										</span>
+									</div>
+
+									<div>
+										<div className="flex items-center justify-between gap-2">
+											<div className="flex min-w-0 flex-wrap items-baseline gap-x-2 gap-y-0.5">
+												<span className="font-mono text-2xl font-bold tracking-tight tabular-nums text-foreground">
+													{formatCNY(site.balance_cny)}
+												</span>
+												{site.site_balance_usd !== null && site.site_balance_usd !== undefined && (
+													<span className="text-muted-foreground font-mono text-xs tabular-nums">
+														站内 {formatUSD(site.site_balance_usd)}
+													</span>
+												)}
+											</div>
+											{site.recharge_url ? (
+												<a
+													href={site.recharge_url}
+													target="_blank"
+													rel="noopener noreferrer"
+													title={`新标签页打开 ${site.name} 充值页面`}
+													data-testid={`relay-balance-recharge-${site.id}`}
+													className={cn(
+														"inline-flex shrink-0 items-center gap-1 rounded-md border px-2 py-1 text-[11px] font-medium transition-colors",
+														site.status === "urgent"
+															? "border-rose-600 bg-rose-600 text-white hover:bg-rose-700"
+															: site.status === "low"
+																? "border-amber-500/50 bg-amber-500/15 text-amber-800 hover:bg-amber-500/25 dark:text-amber-200"
+																: "border-border bg-background/80 text-muted-foreground hover:border-foreground/30 hover:text-foreground",
+													)}
+												>
+													<span>去充值</span>
+													<ExternalLink className="h-3 w-3" />
+												</a>
+											) : null}
+										</div>
+										<div className="text-muted-foreground mt-1 text-xs tabular-nums">
+											近 24h 消耗 {formatCNY(site.spend_24h_cny)}
+											{site.estimated_days_left !== null && site.estimated_days_left !== undefined
+												? ` · 约可撑 ${site.estimated_days_left >= 99 ? "99+" : site.estimated_days_left.toFixed(1)} 天`
+												: " · 近 24h 无显著消耗"}
+										</div>
+									</div>
+
+									<div className="flex items-center justify-between gap-2 border-t border-border/60 pt-2 text-[11px] text-muted-foreground">
+										<span className="truncate" title={site.key_source || ""}>
+											{formatKeySourceLabel(site)}
+										</span>
+										{site.last_error ? (
+											<span
+												className="inline-flex shrink-0 items-center gap-1 text-destructive"
+												title={site.last_error}
+											>
+												<XCircle className="h-3 w-3" />
+												{site.status === "unconfigured" ? "待填令牌" : "上次报错"}
+											</span>
+										) : site.pending_after_quiet ? (
+											<span className="shrink-0 text-amber-600 dark:text-amber-400">免打扰待推</span>
+										) : site.alert_active && site.last_alert_at ? (
+											<span className="shrink-0 text-rose-600 dark:text-rose-400" title={`上次推送：${site.last_alert_at}`}>
+												已推送 {formatRelativeTime(site.last_alert_at)}
+											</span>
+										) : (
+											<span className="shrink-0">{formatRelativeTime(site.last_success_at)}</span>
+										)}
+									</div>
 								</div>
-							</div>
-						);
-					})}
-				</div>
+							);
+						})}
+					</div>
+				)}
 			</div>
 
 			<RelayBalanceSettingsDialog open={settingsOpen} onOpenChange={setSettingsOpen} />
